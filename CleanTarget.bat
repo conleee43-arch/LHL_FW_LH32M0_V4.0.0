@@ -1,59 +1,45 @@
-for /r %%f in (Objects Listings Output Debug Release Debug settings) do (
-    if exist "%%f" (
-        echo del: %%f
-        rd /s /q "%%f" 2>nul
-    )
+@echo off
+setlocal
+
+set "ROOT=%~dp0"
+if "%ROOT:~-1%"=="\" set "ROOT=%ROOT:~0,-1%"
+
+REM 1. Remove Keil/IAR build output directories (never touch .git or local tool dirs)
+for /d /r "%ROOT%" %%d in (Objects Listings Output Debug Release settings) do (
+    if exist "%%~fd\" call :RemoveDir "%%~fd"
 )
 
-del *.py /s
-del *.bak /s
-del *.ddk /s
-del *.edk /s
-del *.lst /s
-del *.lnp /s
-del *.mpf /s
-del *.mpj /s
-del *.obj /s
-del *.omf /s
-del *.plg /s
-del *.rpt /s
-del *.tmp /s
-del *.__i /s
-del *._2i /s
-del *.fed /s
-del *.l2p /s
-del *.crf /s
-del *.o /s
-del *.d /s
-del *.axf /s
-del *.tra /s
-del *.dep /s
-del JLinkLog.txt /s
-del *.iex /s
-del *.bin /s
-del *.uvguix.* /s
-del *.dblite /s
-del *.uvgui.* /s
-del *.vpwhist /s
-del *.vtg /s
-del *.vpj /s
-del *.vpw /s
-del *.hex /s
-del *.out /s
-del *.sim /s
-del *.map /s
-del *.browse /s
-del *.linf /s
-del *.pbd /s
-del *.pbi /s
-del *.xcl /s
-del *.db /s
-del *.log /s
-del *.uvguix.* /s
-del EventRecorderStub.scvd /s
-del JLinkSettings.ini /s
-del *.dep /s
-del *.ewd /s
-del *.ewt /s
+REM 2. Remove Keil/IAR build intermediate files (*.py is intentionally NOT deleted)
+for /r "%ROOT%" %%f in (*.bak *.ddk *.edk *.lst *.lnp *.mpf *.mpj *.obj *.omf *.plg *.rpt *.tmp *.__i *._2i *.fed *.l2p *.crf *.o *.d *.axf *.tra *.dep *.iex *.bin) do (
+    if exist "%%~ff" call :RemoveFile "%%~ff"
+)
+for /r "%ROOT%" %%f in (*.uvguix.* *.dblite *.uvgui.* *.vpwhist *.vtg *.vpj *.vpw *.hex *.out *.sim *.map *.browse *.linf *.pbd *.pbi *.xcl *.db *.log *.ewd *.ewt JLinkLog.txt EventRecorderStub.scvd JLinkSettings.ini) do (
+    if exist "%%~ff" call :RemoveFile "%%~ff"
+)
 
-exit
+exit /b 0
+
+:RemoveDir
+call :IsProtected "%~1"
+if errorlevel 1 exit /b 0
+echo del dir: %~1
+rd /s /q "%~1" 2>nul
+exit /b 0
+
+:RemoveFile
+call :IsProtected "%~1"
+if errorlevel 1 exit /b 0
+echo del file: %~1
+del /f /q "%~1" 2>nul
+exit /b 0
+
+:IsProtected
+setlocal EnableDelayedExpansion
+set "P=%~1\"
+if not "!P:\.git\=!"=="!P!" (endlocal & exit /b 1)
+if not "!P:\.agents\=!"=="!P!" (endlocal & exit /b 1)
+if not "!P:\.codeartsdoer\=!"=="!P!" (endlocal & exit /b 1)
+if not "!P:\.security\=!"=="!P!" (endlocal & exit /b 1)
+if not "!P:\.vscode\=!"=="!P!" (endlocal & exit /b 1)
+if not "!P:\.claude\=!"=="!P!" (endlocal & exit /b 1)
+endlocal & exit /b 0
