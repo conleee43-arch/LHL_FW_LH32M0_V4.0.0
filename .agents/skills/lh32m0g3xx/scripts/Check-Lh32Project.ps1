@@ -1,6 +1,6 @@
-<# LH32M0G3x 工程静态体检：去注释后匹配禁用符号/SDK缺陷/拼写/BOM/IWDG/uvprojx 联动。
-   用法: Check-Lh32Project.ps1 -ProjectDir <dir> [-Strict]
-   退出码: 0 干净（Strict 下含警告亦非0）; 1 有 Error（或 Strict 有 Warning）; 2 参数/目录错误 #>
+<# LH32M0G3x project static check: strip comments, match banned symbols / SDK errata / spelling traps / BOM / IWDG / uvprojx linkage.
+   Usage: Check-Lh32Project.ps1 -ProjectDir <dir> [-Strict]
+   Exit: 0 clean (Strict: warnings also fail); 1 errors (or Strict warnings); 2 bad args/dir #>
 [CmdletBinding()] param([Parameter(Mandatory=$true,Position=0)][string]$ProjectDir,[switch]$Strict)
 $ErrorActionPreference='Stop'
 if(-not (Test-Path $ProjectDir -PathType Container)){ Write-Error "Project directory not found: $ProjectDir"; exit 2 }
@@ -8,7 +8,7 @@ $root=(Resolve-Path $ProjectDir).Path
 $script:Findings=[System.Collections.Generic.List[object]]::new()
 function Add-Finding($Sev,$Id,$File,$Line,$Msg,$Fix){
   $script:Findings.Add([PSCustomObject]@{Severity=$Sev;RuleId=$Id;File=$File;Line=$Line;Message=$Msg;Fix=$Fix}) }
-# 剥注释保行号：状态机逐字扫，字符串/字符字面量内不剥
+# Strip comments preserving line numbers: char state machine, string/char literals untouched
 function Remove-CComments([string]$Text){
   $sb=[Text.StringBuilder]::new($Text.Length); $st='code'
   for($i=0;$i -lt $Text.Length;$i++){
@@ -100,7 +100,7 @@ foreach($f in $files){
   foreach($r in $patternRules){
     foreach($m in [regex]::Matches($s,$r.Pat)){
       Add-Finding $r.Sev $r.Id $rel (Get-Line $s $m.Index) $r.Msg $r.Fix } }
-  # 上下文检查：TIM CH2 / XLINK LPTIM2 / ADC Reference 单位
+  # Context checks: TIM CH2 / XLINK LPTIM2 / ADC Reference unit
   if($s -match '\bLHL_TIM_OC_Init\s*\([^;\)]*TIM_CHANNEL_2' -and $s -notmatch '\bLHL_TIM_OC_SetCompare\s*\([^;\)]*TIM_CHANNEL_2'){
     Add-Finding 'WARNING' 'BUG-TIM-OC-CH2' $rel (Get-Line $s ([regex]::Match($s,'\bLHL_TIM_OC_Init\s*\([^;\)]*TIM_CHANNEL_2').Index)) 'LHL_TIM_OC_Init(TIM_CHANNEL_2) writes CCR1 instead of CCR2 in SDK.' 'Call LHL_TIM_OC_SetCompare(TIMx, TIM_CHANNEL_2, pulse) after LHL_TIM_OC_Init().' }
   if($s -match '\bLHL_XLINK_Init\b' -and $s -match '\bXLINK0_OUTPUT_LPTIM2_CL\b'){
@@ -115,7 +115,7 @@ foreach($f in $files){
         Add-Finding 'WARNING' 'BUG-ADC-REF-UNIT' $rel $line "ADC Reference=$($rm.Groups[1].Value) is in Volts (LHL_ADC_GetVoltage() returns V; official ADC_Single_Polling passes mV to get mV; LHL_ADC_GetTemperature() requires mV - verify unit consistency and never share across GetVoltage/GetTemperature)." 'Confirm expected unit: V for LHL_ADC_GetVoltage() in Volts, mV for LHL_ADC_GetTemperature() or mV output, or Rref in Ohms for ratiometric RTD.' } } }
 }
 $allCode=$all.ToString()
-# 工程级检查：EEPROM / IWDG / 低功耗延时 / SysTick / DAC Start
+# Project checks: EEPROM / IWDG / low-power delay / SysTick / DAC Start
 if($allCode -match '\bLHL_EEPROM_Init\s*\(' -and $allCode -notmatch '\bEEPROM_PAGE_VALID\b'){
   foreach($kv in $code.GetEnumerator()){ $m=[regex]::Match($kv.Value,'\bLHL_EEPROM_Init\s*\(')
     if($m.Success){ Add-Finding 'ERROR' 'BUG-EEPROM-INIT' $kv.Key (Get-Line $kv.Value $m.Index) 'Bare LHL_EEPROM_Init() without pre-formatting check causes HardFault on blank Flash.' 'Wrap with EEPROM_SafeInit() checking EEPROM_PAGE_VALID (see docs/28_LH32M0G_EEPROM.md).' } } }
@@ -129,7 +129,7 @@ if(($allCode -match '\bLHL_Delay\s*\(') -and ($allCode -notmatch '\bLHL_SysTick_
   Add-Finding 'WARNING' 'RULE-SYSTICK' '(project)' 0 'LHL_Delay() is called without LHL_SysTick_Init() in project sources (risk of infinite loop).' 'Call LHL_SysTick_Init(LHL_TICK_PRIO_LOWEST) and ensure SysTick_Handler calls LHL_IncTick().' }
 if(($allCode -match '\bLHL_DAC_Init\s*\(') -and ($allCode -notmatch '\bLHL_DAC_Start\s*\(') -and ($allCode -notmatch '\bDAC_CTRL_DAC_EN_Msk\b')){
   Add-Finding 'WARNING' 'BUG-DAC-NO-START' '(project)' 0 'LHL_DAC_Init() does not set DAC_EN; call LHL_DAC_Start() to output.' 'Call LHL_DAC_Start() after LHL_DAC_Init().' }
-# uvprojx 联动：MIO/XLINK/QFPLIB/MicroLIB
+# uvprojx linkage: MIO/XLINK/QFPLIB/MicroLIB
 $uvs=@(Get-ChildItem $root -Recurse -File -Filter '*.uvprojx')
 foreach($uv in $uvs){
   $rel=$uv.FullName.Substring($root.Length).TrimStart('\','/')

@@ -1,6 +1,6 @@
-<# Keil UV4 命令行编译：找 UV4.exe、日志默认写 $env:TEMP、汇总诊断与 Program Size。
-   参数: -ProjectPath <uvprojx> [-Rebuild] [-Target <name>] [-Uv4Path <path>] [-LogPath <path>]
-   退出码: 0 成功（含带警告）; 3 工程文件不存在; 127 未装 Keil; 其余透传 UV4 退出码 #>
+<# Keil UV4 command-line build: locate UV4.exe, log to $env:TEMP by default, summarize diagnostics and Program Size.
+   Params: -ProjectPath <uvprojx> [-Rebuild] [-Target <name>] [-Uv4Path <path>] [-LogPath <path>]
+   Exit: 0 ok (warnings allowed); 3 project file missing; 127 Keil not installed; otherwise UV4 exit code #>
 [CmdletBinding()] param(
   [Parameter(Mandatory=$true,Position=0)][string]$ProjectPath,
   [switch]$Rebuild,[string]$Target,[string]$Uv4Path,[string]$LogPath)
@@ -9,7 +9,7 @@ if(-not (Test-Path $ProjectPath -PathType Leaf)){ Write-Error "Keil project file
 $proj=(Resolve-Path $ProjectPath).Path
 $name=[IO.Path]::GetFileNameWithoutExtension($proj)
 
-# 定位 UV4：显式路径 > PATH > 常见安装目录
+# Locate UV4: explicit path > PATH > common install dirs
 $uv4=$null
 if(-not [string]::IsNullOrWhiteSpace($Uv4Path)){
   if(Test-Path $Uv4Path -PathType Leaf){ $uv4=(Resolve-Path $Uv4Path).Path }
@@ -30,11 +30,11 @@ else{ $d=Split-Path $LogPath -Parent
       if($d -and -not (Test-Path $d)){ New-Item -ItemType Directory -Path $d -Force | Out-Null } }
 Remove-Item $LogPath -Force -ErrorAction SilentlyContinue
 
-$args=@($(if($Rebuild){'-r'}else{'-b'}),$proj)
-if(-not [string]::IsNullOrWhiteSpace($Target)){ $args+=@('-t',$Target) }
-$args+=@('-j0','-o',$LogPath)
-Write-Host "Running Keil build: `"$uv4`" $($args -join ' ')"
-$code=(Start-Process -FilePath $uv4 -ArgumentList $args -Wait -PassThru -NoNewWindow).ExitCode
+$uv4Args=@($(if($Rebuild){'-r'}else{'-b'}),$proj)
+if(-not [string]::IsNullOrWhiteSpace($Target)){ $uv4Args+=@('-t',$Target) }
+$uv4Args+=@('-j0','-o',$LogPath)
+Write-Host "Running Keil build: `"$uv4`" $($uv4Args -join ' ')"
+$code=(Start-Process -FilePath $uv4 -ArgumentList $uv4Args -Wait -PassThru -NoNewWindow).ExitCode
 Write-Host "UV4 exit code: $code"; Write-Host "Build log: $LogPath"
 
 if(Test-Path $LogPath -PathType Leaf){
