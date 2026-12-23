@@ -14,18 +14,18 @@ function Remove-CComments([string]$Text){
   for($i=0;$i -lt $Text.Length;$i++){
     $ch=$Text[$i]; $nx=if($i+1 -lt $Text.Length){$Text[$i+1]}else{[char]0}
     switch($st){
-      'block'{ if($ch -eq '*' -and $nx -eq '/'){$sb.Append('  ')|Out-Null;$i++;$st='code'}
-               elseif($ch -in "`r","`n"){$sb.Append($ch)|Out-Null}else{$sb.Append(' ')|Out-Null} }
-      'line' { if($ch -in "`r","`n"){$sb.Append($ch)|Out-Null;$st='code'}else{$sb.Append(' ')|Out-Null} }
-      'str'  { $sb.Append($ch)|Out-Null
-               if($ch -eq '\' -and $i+1 -lt $Text.Length){$sb.Append($nx)|Out-Null;$i++}
+      'block'{ if($ch -eq '*' -and $nx -eq '/'){[void]$sb.Append('  ');$i++;$st='code'}
+               elseif($ch -in "`r","`n"){[void]$sb.Append($ch)}else{[void]$sb.Append(' ')} }
+      'line' { if($ch -in "`r","`n"){[void]$sb.Append($ch);$st='code'}else{[void]$sb.Append(' ')} }
+      'str'  { [void]$sb.Append($ch)
+               if($ch -eq '\' -and $i+1 -lt $Text.Length){[void]$sb.Append($nx);$i++}
                elseif($ch -eq '"'){$st='code'} }
-      'char' { $sb.Append($ch)|Out-Null
-               if($ch -eq '\' -and $i+1 -lt $Text.Length){$sb.Append($nx)|Out-Null;$i++}
+      'char' { [void]$sb.Append($ch)
+               if($ch -eq '\' -and $i+1 -lt $Text.Length){[void]$sb.Append($nx);$i++}
                elseif($ch -eq "'"){$st='code'} }
-      default{ if($ch -eq '/' -and $nx -eq '*'){$sb.Append('  ')|Out-Null;$i++;$st='block'}
-               elseif($ch -eq '/' -and $nx -eq '/'){$sb.Append('  ')|Out-Null;$i++;$st='line'}
-               else{ $sb.Append($ch)|Out-Null
+      default{ if($ch -eq '/' -and $nx -eq '*'){[void]$sb.Append('  ');$i++;$st='block'}
+               elseif($ch -eq '/' -and $nx -eq '/'){[void]$sb.Append('  ');$i++;$st='line'}
+               else{ [void]$sb.Append($ch)
                      if($ch -eq '"'){$st='str'}elseif($ch -eq "'"){$st='char'} } }
     }
   }
