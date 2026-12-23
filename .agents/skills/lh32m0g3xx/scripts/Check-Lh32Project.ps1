@@ -209,6 +209,7 @@ $patternRules = @(
 
     # Fatal / Severe SDK Bugs
     @{ Sev = 'ERROR'; Id = 'BUG-FLASH-PROG'; Pat = '\bLHL_FLASH_Program\s*\('; Msg = 'LHL_FLASH_Program() clears PROGRAM_EN and re-enables IRQs inside wait loop (fails for Size > 1).'; Fix = 'Use FLASH_ProgramWords_Safe() wrapping LHL_FLASH_ProgramWord() (see docs/27_LH32M0G_FLASH.md).' },
+    @{ Sev = 'ERROR'; Id = 'BUG-FLASH-CACHE-EN'; Pat = 'pFLASH->CTRL\s*&=\s*~?\s*FLASH_CTRL_CACHE_EN_Msk'; Msg = 'Clearing pFLASH->CTRL.CACHE_EN (enabling 128 B Flash cache) causes instruction runaway/jump-to-reset at 32 MHz XIP on LH32M0G3x.'; Fix = 'Remove CACHE_EN clearing and keep reset default (1 = disabled); place hot ISRs/functions in SRAM RAMCODE/.ramfunc instead.' },
     @{ Sev = 'ERROR'; Id = 'BUG-ADC-GETPEND'; Pat = '\bLHL_ADC_GetPending\s*\('; Msg = 'LHL_ADC_GetPending() unconditionally returns SET for RDY and uses wrong mask for ERR.'; Fix = 'Check (pADC->ADC_STATUS_0 & ADC_FLAG_RDY) or ADC_STATUS_1 directly.' },
     @{ Sev = 'ERROR'; Id = 'BUG-DMA-ITDIS'; Pat = '\bLHL_DMA_ITConfig\s*\([^;\)]*,\s*DISABLE\s*\)'; Msg = 'LHL_DMA_ITConfig(..., DISABLE) misses ~ and clears other CSR control bits.'; Fix = 'Use NVIC_DisableIRQ() or reg->DMA_DESN_CSR &= ~DMA_IT.' },
     @{ Sev = 'ERROR'; Id = 'BUG-TIM-TRIG'; Pat = '\bLHL_TIM_SetInputTrigger\s*\('; Msg = 'LHL_TIM_SetInputTrigger() misses TS bit shift and corrupts SMS bits.'; Fix = 'Use LHL_TIM_SMInit().' },
@@ -268,6 +269,18 @@ foreach ($file in $sourceFiles) {
         $m = [regex]::Match($stripped, '\bXLINK0_OUTPUT_LPTIM2_CL\b')
         $line = Get-LineNumberAtIndex -Text $stripped -Index $m.Index
         Add-Finding -Severity 'ERROR' -RuleId 'BUG-XLINK-LPT2' -File $rel -Line $line -Message 'LHL_XLINK_Init() truncates XLINK0_OUTPUT_LPTIM2_CL (0x0010 & 0x0F -> 0x00) and overwrites ED0.' -Fix 'Write pCROSSLINK->CROSS_LINK0_SEL4 directly with ((uint32_t)input & 0x1FU) (see docs/26_LH32M0G_XLINK.md).'
+    }
+
+    # DMA Direct Mode Repetition bits [10:9] cleared by SDK lh32m0g3x_dma.c:226-227
+    if ($stripped -match 'DMA_DIRECT_MODE') {
+        $repMatches = [regex]::Matches($stripped, '\.Repetition\s*=\s*([0-9]+|0x[0-9a-fA-F]+)\s*[UuLl]*\s*;')
+        foreach ($rm in $repMatches) {
+            $repVal = [System.Convert]::ToInt64($rm.Groups[1].Value, $(if ($rm.Groups[1].Value -match '^0x') { 16 } else { 10 }))
+            if (($repVal -band 0x600) -ne 0 -and $stripped -notmatch 'DMA_DESN_BITER_ELINKYES') {
+                $line = Get-LineNumberAtIndex -Text $stripped -Index $rm.Index
+                Add-Finding -Severity 'WARNING' -RuleId 'BUG-DMA-DIRECT-REP' -File $rel -Line $line -Message "DMA Direct Mode Repetition=$($rm.Groups[1].Value) sets bits [10:9], which lh32m0g3x_dma.c:226-227 silently clears (~0x8600), causing NCE error (CITER=0)." -Fix 'Restore 15-bit DESn->DMA_DESN_BITER_ELINKYES and DMA_DESN_CITER_ELINKYES after LHL_DMA_Init() and clear pDMA_CONTROL->DMA_CERR.'
+            }
+        }
     }
 
     # ADC Reference value check (< 50 suggests Volts like 2.5f instead of mV 2500.0f)

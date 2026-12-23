@@ -29,6 +29,8 @@
 | **SPI** | `LHL_SPI_ITConfig(pSPIx, it1 \| it2, ...)` | 源码用编码字节 `itpos = SPI_IT >> 4` 位置解码（形参是单值编码而非位标志集），合并传入会丢失 `RXNE` 等中断 | 逐个中断源分开调用 `LHL_SPI_ITConfig()` |
 | **DAC** | `LHL_DAC_Init(&DAC_Init)` | 8 个结构体字段无掩码左移按位或后整字覆写 `pDAC->CTRL`，未初始化栈垃圾会污染控制位，且会原地改写结构体 | 调用前必须 `memset(&DAC_Init, 0, sizeof(DAC_Init))` 并显式赋值全部 8 个字段，不可传 `const` 结构体 |
 | **MCAL** | `MACL_*mul*()` | 未开 `MCALEN` 时钟、无返回值、内部调 `printf`、未加 `volatile` | 生产环境使用 `docs/30_LH32M0G_MCAL.md` 安全封装；**禁用** `lh32m0g3x.h` 末尾错误的 `ADDR_MACL_* (0x400234xx)`，正确基址是 `pMACL (0x40024000)` |
+| **DMA** | `LHL_DMA_GenerateTCD()`（`DMA_DIRECT_MODE` 且 `Repetition` 含 Bit `9` 或 `10`，如 `512~2047`） | `lh32m0g3x_dma.c:226-227` 在 Direct 分支用 `~(ELINK_Msk \| LINKCH_Msk)`（`~0x8600`）误清 `BITER/CITER` 的 Bit `[10:9]`，`1024 (0x0400)` 会被静默清零，启动即触发硬件 `NCE` 错误 | 每次 `LHL_DMA_Init()` 后手动回写 15-bit descriptor：`des->DMA_DESN_BITER_ELINKYES = rep & DMA_BITER_ELINKNO_BITER_Msk; des->DMA_DESN_CITER_ELINKYES = cnt; pDMA_CONTROL->DMA_CERR = (uint8_t)ch;` |
+| **FLASH** | 清零 `pFLASH->CTRL.CACHE_EN` 开启 128 B Flash Cache（32 MHz XIP） | 实板 32 MHz XIP 下开启 Cache 会在循环取指时跑飞跳回入口（外设未硬件复位，如 `MACL->CFR` 仍保留 `MAC=1`）；全仓 80+ 官方例程均保持复位默认 `CACHE_EN = 1`（关闭） | 严禁清零 `FLASH_CTRL_CACHE_EN_Msk`；热函数/高频中断提速须放入 SRAM（`RAMCODE` / `.ramfunc`）执行 |
 
 ## 3. 有声明无实现的禁用符号（调用即报错或死链）
 
@@ -79,6 +81,9 @@
 | **`printf` 无任何输出** | 1. 误用 `USE_LHL_PRINTF`（应为 `LHL_UART_PRINTF`）；2. Keil 未勾选 `Use MicroLIB`；3. 波特率不满足 `< PCLKx / 16` |
 | **RS485 发送最后 1~2 字节丢失/乱码** | 只判断了 `TXE`/`THRE` 就拉低 DE/RE，必须轮询等待 `LHL_UART_GetFlag(pUARTx, UART_FLAG_TEMT) == SET` |
 | **链接报错 Undefined symbol `LHL_MIO_*` / `LHL_XLINK_*` / `qfp_*`** | 常见基础模板的 `.uvprojx` 中 `lhl` 组默认不含 `lh32m0g3x_mio.c`、`lh32m0g3x_xlink.c` 与 `qfplib-m0-full.a`，需手动加入工程组 |
+| **DMA Direct 模式 `Repetition = 1024`（或含 Bit 9/10）超时且搬运 0 点** | `lh32m0g3x_dma.c:226-227` 误清 `BITER/CITER` Bit `[10:9]` 导致 `CITER == 0` 触发 `NCE` 错误；调 `LHL_DMA_Init()` 后须手动回写 `DESn->DMA_DESN_BITER_ELINKYES/CITER_ELINKYES` 并清 `DMA_CERR` |
+| **程序循环重打开机横幅但复位源未变（外设状态位残留）** | 非硬件复位，检查是否误清了 `pFLASH->CTRL.CACHE_EN` 开启了片上 Flash Cache 导致 32 MHz XIP 取指跑飞；保持 `CACHE_EN = 1` 默认值 |
+| **ADC 硬件触发单次转换时频谱主频翻倍（实际采样率腰斩）** | 单次硬件触发每次复位调制器/Sinc 滤波器，即使 `ADC_SPS_7813` 冷启动建立时间也 `> 488.28 us`；`2048 Hz` 触发会隔拍丢脉冲。单次硬件触发率应 `<= 1024 Hz`（或改用连续转换模式） |
 
 ## 6. 七遍复核增补（原文档未载，2026-12-04 七遍复核发现）
 

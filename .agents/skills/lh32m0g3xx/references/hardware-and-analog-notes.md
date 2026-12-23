@@ -22,6 +22,7 @@
 5. **基准源与换算口径核对（高风险）**：`LHL_REF_Init()`（内部 `1.25V/2.048V/2.5V/4.096V`）、外部参考（`EXTREFP-EXTREFN`）与 RTD 比例参考三者选型必须先与原理图确认；`ReferenceSelect` 与 `ADC_InitTypeDef.Reference` 须与板级实际基准严格一致（测温 `LHL_ADC_GetTemperature()` 须传 **mV** 如 `2500.0f`；`LHL_ADC_GetVoltage()` 返回值与 `Reference` 同单位，按伏换算填 **V** 如 `2.5f`、与测温不可共用同一数值；比例基准传 `Rref` 欧姆值），配错或单位混用会导致全部读数系统性偏差。
 6. **内部参考 `ReferenceSelect` 与 `REFN` 接地硬约束**：启用片上内部参考（`LHL_REF_Init()`）时，若 `ReferenceSelect = ADC_REF_REFP_to_REFN`，板级硬件 **`REFN` 引脚必须接 `AGND`**；若硬件未接或无法将 `REFN` 接 `AGND`，必须改配为 **`ADC_REF_REFP_to_AVSS`**。否则 ADC 采集值会持续饱和在满量程（等于参考源电压），仅信号短接时为 `0`，输入其他任意信号均为满值。
 7. **回流路径物理隔离**：IEXC 激励电流经传感器和参考电阻回片外 **`AGND`**；DAC 4-20mA 电流环回流走 **`Loop- / LOOPN`**，两者在 PCB 上严禁混接。
+8. **硬件触发单次转换速率上限与触发脉宽约束**：`ADC_MODE_SINGLE_CONVERSION` + `ADC_TRIGGER_HARDWARE` 下每次触发都会复位内部调制器和 Sinc 滤波器；实测即使配最高原生档 `ADC_SPS_7813`，单次冷启动建立时间也超过 `488.28 us`，`2048 Hz` 触发会隔拍丢脉冲导致实际采样率腰斩为 `1024 Hz`。零丢点硬件触发单次采样率建议控制在 `<= 1024 Hz`（周期 `>= 976.56 us`；更高采样率改用连续转换模式）；且触发脉冲避免使用 `LPTIM1 (HCLK=32MHz, DIV1)` 的 `31.25 ns` 超窄脉冲，推荐改用 `TIM1/TIM2` 的 `OC1REF` PWM（如 `62.5 us` 高脉宽，无需占用 GPIO）经 `XLINK` 触发。
 
 ## 3. 16-bit DAC：电压模式 vs 4-20mA 电流环 / HART 通路
 
@@ -50,3 +51,8 @@
   - 串口唤醒波特率上限：`DeepSleep1 <= 19200bps`，`DeepSleep2 <= 4800bps`，且 RX 引脚所绑定的 `EXTI` 中断优先级必须高于对应 `UARTx_IRQn`；
   - `IWDG` 在 `DeepSleep1/2` 下仍由 `LSI` 驱动继续计数，长休眠须按需定时唤醒喂狗或停狗。
 - **Flash / 虚拟 EEPROM 参数区**：使用末尾页（如 `FLASH_PAGE_28`/`29`）存标定参数时，必须在 Keil Target 中把 `IROM1` Size 从 `0x1E000` (120KB) 缩减至 `0x1C000` (112KB)，并在 `EEPROM` GC / `FLASH` 擦写前喂狗。
+
+## 5. 片上时钟频偏与 MACL 加速选型实测边界
+
+- **未校准内部 32 MHz HSI 频偏**：实板测频与逻辑分析仪交叉验证表明，片内未校准 HSI RC 实际偏慢约 `0.56% ~ 0.6%`（约 `31.82 MHz`），导致定时采样与 FFT 频点出现同比例偏移及非相干频谱泄漏。高精度测频/计量场景须使用外部 HSE 或按 `RCC_HSI_Calibration` 方案以 LSE 在线校准 HSI。
+- **Cortex-M0+ 单周期 `MULS` vs `MACL` 适用边界**：实板 `1024` 点 Q15 FFT 基准实测（32 MHz，`-O1`）表明本芯片 Cortex-M0+ 具备单周期 32-bit `MULS` 硬件乘法器——在 **Q15（16×16→32-bit）** 运算中，`MACL` 因每次乘加需多次 AHB 总线读写，实测速度反慢于纯软件（`SW = 56.05 ms` vs `MACL = 76.21 ms`，约 `0.73x`）。`MACL` 的核心加速场景是 **Q31 / 64-bit 乘加（M0+ 无 `SMULL`/`SMLAL`）、长序列 FIR 累加以及 64/32 硬件除法**。
