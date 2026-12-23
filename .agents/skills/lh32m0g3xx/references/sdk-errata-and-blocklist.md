@@ -2,16 +2,12 @@
 
 > 本文档内容全部核对自 `docs/README.md` 及 `Drivers/LHL/LH32M0G3x/{inc,lib}`、`Device/LH32M0G3x/` 源码。编写或审查代码时，凡命中本表项一律视为缺陷并按替代方案绕行。
 
----
-
 ## 1. 致命缺陷（必引发 HardFault 或数据损坏）
 
 | 模块 | 缺陷符号 / 场景 | 源码根因 | 正确替代方案 |
 | :--- | :--- | :--- | :--- |
 | **EEPROM** | `LHL_EEPROM_Init()`（全新全擦除芯片首次运行） | `lh32m0g3x_eeprom.c` 在 `EEPROM_STATE_INIT` 分支把读出的 `0xFFFFFFFF` 内容值当成 Flash 地址写入，**必触发 HardFault** | 先用 `docs/28_LH32M0G_EEPROM.md` 中的 `EEPROM_SafeInit()` 检查并格式化 PageA（写 Version 与 Valid Magic），再交由 `LHL_EEPROM_Init()` 接管；禁用虚拟地址 `0xFF` 与哨兵数据 `0x00FFFFFF` |
 | **FLASH** | `LHL_FLASH_Program(..., Size > 1, ...)` | `lh32m0g3x_flash.c` 在 `while (LHL_FLASH_GetFlag(FLASH_FLAG_PGDONE) != SET)` 循环内提前清除了 `PROGRAM_EN` 并恢复全局中断，多字写入异常 | 关中断 + `__LHL_FLASH_PROGRAM_ENABLE()` 后循环调用 `LHL_FLASH_ProgramWord()` 逐字等待 `PGDONE`，或直接使用 `docs/27_LH32M0G_FLASH.md` 中的 `FLASH_ProgramWords_Safe()`；写前必须先按页擦除且 4 字节对齐 |
-
----
 
 ## 2. 严重源码 Bug（功能静默失效或写脏寄存器）
 
@@ -34,8 +30,6 @@
 | **DAC** | `LHL_DAC_Init(&DAC_Init)` | 8 个结构体字段无掩码左移按位或后整字覆写 `pDAC->CTRL`，未初始化栈垃圾会污染控制位，且会原地改写结构体 | 调用前必须 `memset(&DAC_Init, 0, sizeof(DAC_Init))` 并显式赋值全部 8 个字段，不可传 `const` 结构体 |
 | **MCAL** | `MACL_*mul*()` | 未开 `MCALEN` 时钟、无返回值、内部调 `printf`、未加 `volatile` | 生产环境使用 `docs/30_LH32M0G_MCAL.md` 安全封装；**禁用** `lh32m0g3x.h` 末尾错误的 `ADDR_MACL_* (0x400234xx)`，正确基址是 `pMACL (0x40024000)` |
 
----
-
 ## 3. 有声明无实现的禁用符号（调用即报错或死链）
 
 以下符号在 `.h` 中有声明/宏但在 `.c` 中未实现或已被 `#if 0`/注释废弃，**严禁调用**：
@@ -55,8 +49,6 @@
 - **OWI**：不存在 `lh32m0g3x_owi.c` 与任何 `LHL_OWI_*` 函数
 - **GPIO**：`GPIO_PIN_8~15`、`GPIO_PIN_All` 在 `lh32m0g3x_gpio.h:108-116` 有定义（不在“未定义”之列），但本芯片各端口仅 8 脚且 `LHL_GPIO_Init()` 存在 `pinpos*4 >= 32` 移位越界风险，引用前须按端口核对；`GPIO_Speed_2MHz/25MHz/50MHz/100MHz` 虽在 `lh32m0g3x_gpio.h:44-47` 有旧别名宏定义，但其展开目标 `GPIO_Low/Medium/Fast/High_Speed` 全库未定义，展开仍编译报错（请使用 `GPIO_InitTypeDef.Current = GPIO_CURRENT_2mA/4mA/8mA/16mA`）
 
----
-
 ## 4. 拼写差异与命名陷阱（必须逐字符照抄 SDK 原样）
 
 | 常见误写 | SDK 真实精确符号 | 所在位置 / 后果 |
@@ -73,8 +65,6 @@
 | `USE_LHL_PRINTF` | **`LHL_UART_PRINTF`**（如 `#define LHL_UART_PRINTF pUART0`） | `lh32m0g3x_lhl.c` 实际判断宏 + Keil `Use MicroLIB` |
 | `pMIO` | **`MIO`** | `lh32m0g3x_mio.h` |
 
----
-
 ## 5. 常见故障症状快速排障
 
 | 现象 | 首查原因链 |
@@ -89,8 +79,6 @@
 | **`printf` 无任何输出** | 1. 误用 `USE_LHL_PRINTF`（应为 `LHL_UART_PRINTF`）；2. Keil 未勾选 `Use MicroLIB`；3. 波特率不满足 `< PCLKx / 16` |
 | **RS485 发送最后 1~2 字节丢失/乱码** | 只判断了 `TXE`/`THRE` 就拉低 DE/RE，必须轮询等待 `LHL_UART_GetFlag(pUARTx, UART_FLAG_TEMT) == SET` |
 | **链接报错 Undefined symbol `LHL_MIO_*` / `LHL_XLINK_*` / `qfp_*`** | `Template_Minimal.uvprojx` 的 `lhl` 组默认不含 `lh32m0g3x_mio.c`、`lh32m0g3x_xlink.c` 与 `qfplib-m0-full.a`，需手动加入工程组 |
-
----
 
 ## 6. 七遍复核增补（原文档未载，2026-12-04 七遍复核发现）
 

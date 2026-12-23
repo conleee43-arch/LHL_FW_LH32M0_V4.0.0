@@ -1,190 +1,37 @@
-<#
-.SYNOPSIS
-    Static checker for Legendsemi LH32M0G3x (LHL_FW_LH32M0_V4.0.0) projects.
-.DESCRIPTION
-    Scans C/H source files (after stripping comments while preserving line numbers)
-    and Keil .uvprojx configuration for known SDK errata, unimplemented symbols,
-    spelling traps, chip-level rules (IWDG/DeepSleep/SysTick/BOM), and missing
-    driver/library links in .uvprojx.
-#>
-[CmdletBinding()]
-param(
-    [Parameter(Mandatory = $true, Position = 0)]
-    [string]$ProjectDir,
-
-    [switch]$Strict
-)
-
-$ErrorActionPreference = 'Stop'
-
-if (-not (Test-Path $ProjectDir -PathType Container)) {
-    Write-Error "Project directory not found: $ProjectDir"
-    exit 2
-}
-
-$resolvedDir = (Resolve-Path $ProjectDir).Path
-$script:Findings = New-Object System.Collections.Generic.List[object]
-
-function Add-Finding {
-    param(
-        [ValidateSet('ERROR', 'WARNING')]
-        [string]$Severity,
-        [string]$RuleId,
-        [string]$File,
-        [int]$Line,
-        [string]$Message,
-        [string]$Fix
-    )
-    $script:Findings.Add([PSCustomObject]@{
-        Severity = $Severity
-        RuleId   = $RuleId
-        File     = $File
-        Line     = $Line
-        Message  = $Message
-        Fix      = $Fix
-    })
-}
-
-function Remove-CCommentsPreserveLines {
-    param([string]$Text)
-
-    $sb = New-Object System.Text.StringBuilder($Text.Length)
-    $len = $Text.Length
-    $i = 0
-    $inBlock = $false
-    $inLine = $false
-    $inStr = $false
-    $inChar = $false
-
-    while ($i -lt $len) {
-        $ch = $Text[$i]
-        $next = if ($i + 1 -lt $len) { $Text[$i + 1] } else { [char]0 }
-
-        if ($inBlock) {
-            if ($ch -eq '*' -and $next -eq '/') {
-                [void]$sb.Append('  ')
-                $inBlock = $false
-                $i += 2
-                continue
-            }
-            if ($ch -eq "`r" -or $ch -eq "`n") {
-                [void]$sb.Append($ch)
-            } else {
-                [void]$sb.Append(' ')
-            }
-            $i++
-            continue
-        }
-
-        if ($inLine) {
-            if ($ch -eq "`r" -or $ch -eq "`n") {
-                [void]$sb.Append($ch)
-                $inLine = $false
-            } else {
-                [void]$sb.Append(' ')
-            }
-            $i++
-            continue
-        }
-
-        if ($inStr) {
-            [void]$sb.Append($ch)
-            if ($ch -eq '\' -and $i + 1 -lt $len) {
-                [void]$sb.Append($next)
-                $i += 2
-                continue
-            }
-            if ($ch -eq '"') {
-                $inStr = $false
-            }
-            $i++
-            continue
-        }
-
-        if ($inChar) {
-            [void]$sb.Append($ch)
-            if ($ch -eq '\' -and $i + 1 -lt $len) {
-                [void]$sb.Append($next)
-                $i += 2
-                continue
-            }
-            if ($ch -eq "'") {
-                $inChar = $false
-            }
-            $i++
-            continue
-        }
-
-        if ($ch -eq '/' -and $next -eq '*') {
-            [void]$sb.Append('  ')
-            $inBlock = $true
-            $i += 2
-            continue
-        }
-
-        if ($ch -eq '/' -and $next -eq '/') {
-            [void]$sb.Append('  ')
-            $inLine = $true
-            $i += 2
-            continue
-        }
-
-        if ($ch -eq '"') {
-            [void]$sb.Append($ch)
-            $inStr = $true
-            $i++
-            continue
-        }
-
-        if ($ch -eq "'") {
-            [void]$sb.Append($ch)
-            $inChar = $true
-            $i++
-            continue
-        }
-
-        [void]$sb.Append($ch)
-        $i++
+<# LH32M0G3x 工程静态体检：去注释后匹配禁用符号/SDK缺陷/拼写/BOM/IWDG/uvprojx 联动。
+   用法: Check-Lh32Project.ps1 -ProjectDir <dir> [-Strict]
+   退出码: 0 干净（Strict 下含警告亦非0）; 1 有 Error（或 Strict 有 Warning）; 2 参数/目录错误 #>
+[CmdletBinding()] param([Parameter(Mandatory=$true,Position=0)][string]$ProjectDir,[switch]$Strict)
+$ErrorActionPreference='Stop'
+if(-not (Test-Path $ProjectDir -PathType Container)){ Write-Error "Project directory not found: $ProjectDir"; exit 2 }
+$root=(Resolve-Path $ProjectDir).Path
+$script:Findings=[System.Collections.Generic.List[object]]::new()
+function Add-Finding($Sev,$Id,$File,$Line,$Msg,$Fix){
+  $script:Findings.Add([PSCustomObject]@{Severity=$Sev;RuleId=$Id;File=$File;Line=$Line;Message=$Msg;Fix=$Fix}) }
+# 剥注释保行号：状态机逐字扫，字符串/字符字面量内不剥
+function Remove-CComments([string]$Text){
+  $sb=[Text.StringBuilder]::new($Text.Length); $st='code'
+  for($i=0;$i -lt $Text.Length;$i++){
+    $ch=$Text[$i]; $nx=if($i+1 -lt $Text.Length){$Text[$i+1]}else{[char]0}
+    switch($st){
+      'block'{ if($ch -eq '*' -and $nx -eq '/'){$sb.Append('  ')|Out-Null;$i++;$st='code'}
+               elseif($ch -in "`r","`n"){$sb.Append($ch)|Out-Null}else{$sb.Append(' ')|Out-Null} }
+      'line' { if($ch -in "`r","`n"){$sb.Append($ch)|Out-Null;$st='code'}else{$sb.Append(' ')|Out-Null} }
+      'str'  { $sb.Append($ch)|Out-Null
+               if($ch -eq '\' -and $i+1 -lt $Text.Length){$sb.Append($nx)|Out-Null;$i++}
+               elseif($ch -eq '"'){$st='code'} }
+      'char' { $sb.Append($ch)|Out-Null
+               if($ch -eq '\' -and $i+1 -lt $Text.Length){$sb.Append($nx)|Out-Null;$i++}
+               elseif($ch -eq "'"){$st='code'} }
+      default{ if($ch -eq '/' -and $nx -eq '*'){$sb.Append('  ')|Out-Null;$i++;$st='block'}
+               elseif($ch -eq '/' -and $nx -eq '/'){$sb.Append('  ')|Out-Null;$i++;$st='line'}
+               else{ $sb.Append($ch)|Out-Null
+                     if($ch -eq '"'){$st='str'}elseif($ch -eq "'"){$st='char'} } }
     }
-
-    return $sb.ToString()
+  }
+  $sb.ToString()
 }
-
-function Get-LineNumberAtIndex {
-    param([string]$Text, [int]$Index)
-    if ($Index -le 0) { return 1 }
-    $prefix = $Text.Substring(0, $Index)
-    return ([regex]::Matches($prefix, "`n").Count + 1)
-}
-
-function Test-PatternInCode {
-    param(
-        [string]$StrippedText,
-        [string]$Pattern,
-        [string]$Severity,
-        [string]$RuleId,
-        [string]$RelPath,
-        [string]$Message,
-        [string]$Fix
-    )
-    $matches = [regex]::Matches($StrippedText, $Pattern)
-    foreach ($m in $matches) {
-        $line = Get-LineNumberAtIndex -Text $StrippedText -Index $m.Index
-        Add-Finding -Severity $Severity -RuleId $RuleId -File $RelPath -Line $line -Message $Message -Fix $Fix
-    }
-}
-
-# Collect source files (exclude Keil/IAR build artifact directories and copied vendor LHL headers)
-$sourceFiles = Get-ChildItem -Path $resolvedDir -Recurse -File -Include '*.c', '*.h' | Where-Object {
-    $_.FullName -notmatch '[\\/](Objects|Listings|Debug|Release|Output|settings)[\\/]' -and
-    $_.Name -notmatch '^(lh32m0g3x_|sdk_mio_common|qfplib-m0-full|core_cm0plus)'
-}
-
-if ($sourceFiles.Count -eq 0) {
-    Write-Error "No .c or .h files found under $resolvedDir"
-    exit 2
-}
-
+function Get-Line([string]$Text,[int]$Idx){ if($Idx -le 0){1}else{[regex]::Matches($Text.Substring(0,$Idx),"`n").Count+1} }
 $patternRules = @(
     # Unimplemented / commented-out symbols in LHL V4.0.0
     @{ Sev = 'ERROR'; Id = 'UNIMPL-UART-FLUSH'; Pat = '\bLHL_UART_FlushData\s*\('; Msg = 'LHL_UART_FlushData() is declared in .h but commented out in .c (linker error).'; Fix = 'Drain RX with: while (pUARTx->LSR & UART_FLAG_DR) { (void)LHL_UART_ReadData(pUARTx); }' },
@@ -238,122 +85,70 @@ $patternRules = @(
     @{ Sev = 'WARNING'; Id = 'MACRO-PRINTF'; Pat = '#\s*define\s+USE_LHL_PRINTF\b'; Msg = 'lh32m0g3x_lhl.c checks LHL_UART_PRINTF (not USE_LHL_PRINTF).'; Fix = 'Use #define LHL_UART_PRINTF pUART0 (or pUART1) with MicroLIB enabled.' }
 )
 
-$projectCodeMap = @{}
-$allStrippedText = New-Object System.Text.StringBuilder
-
-foreach ($file in $sourceFiles) {
-    $rel = $file.FullName.Substring($resolvedDir.Length).TrimStart('\', '/')
-    $bytes = [System.IO.File]::ReadAllBytes($file.FullName)
-    if ($bytes.Length -ge 3 -and $bytes[0] -eq 0xEF -and $bytes[1] -eq 0xBB -and $bytes[2] -eq 0xBF) {
-        Add-Finding -Severity 'WARNING' -RuleId 'ENC-UTF8-BOM' -File $rel -Line 1 -Message 'File has UTF-8 BOM; SDK convention is UTF-8 without BOM.' -Fix 'Save file as UTF-8 without BOM.'
-    }
-
-    $raw = [System.IO.File]::ReadAllText($file.FullName, [System.Text.Encoding]::UTF8)
-    $stripped = Remove-CCommentsPreserveLines -Text $raw
-    $projectCodeMap[$rel] = $stripped
-    [void]$allStrippedText.AppendLine($stripped)
-
-    foreach ($rule in $patternRules) {
-        Test-PatternInCode -StrippedText $stripped -Pattern $rule.Pat -Severity $rule.Sev -RuleId $rule.Id -RelPath $rel -Message $rule.Msg -Fix $rule.Fix
-    }
-
-    # Contextual per-file checks
-    if ($stripped -match '\bLHL_TIM_OC_Init\s*\([^;\)]*TIM_CHANNEL_2' -and $stripped -notmatch '\bLHL_TIM_OC_SetCompare\s*\([^;\)]*TIM_CHANNEL_2') {
-        $m = [regex]::Match($stripped, '\bLHL_TIM_OC_Init\s*\([^;\)]*TIM_CHANNEL_2')
-        $line = Get-LineNumberAtIndex -Text $stripped -Index $m.Index
-        Add-Finding -Severity 'WARNING' -RuleId 'BUG-TIM-OC-CH2' -File $rel -Line $line -Message 'LHL_TIM_OC_Init(TIM_CHANNEL_2) writes CCR1 instead of CCR2 in SDK.' -Fix 'Call LHL_TIM_OC_SetCompare(TIMx, TIM_CHANNEL_2, pulse) after LHL_TIM_OC_Init().'
-    }
-
-    if ($stripped -match '\bLHL_XLINK_Init\b' -and $stripped -match '\bXLINK0_OUTPUT_LPTIM2_CL\b') {
-        $m = [regex]::Match($stripped, '\bXLINK0_OUTPUT_LPTIM2_CL\b')
-        $line = Get-LineNumberAtIndex -Text $stripped -Index $m.Index
-        Add-Finding -Severity 'ERROR' -RuleId 'BUG-XLINK-LPT2' -File $rel -Line $line -Message 'LHL_XLINK_Init() truncates XLINK0_OUTPUT_LPTIM2_CL (0x0010 & 0x0F -> 0x00) and overwrites ED0.' -Fix 'Write pCROSSLINK->CROSS_LINK0_SEL4 directly with ((uint32_t)input & 0x1FU) (see docs/26_LH32M0G_XLINK.md).'
-    }
-
-    # ADC Reference value check (< 50 suggests Volts like 2.5f instead of mV 2500.0f)
-    $refMatches = [regex]::Matches($stripped, '\b\w+\.Reference\s*=\s*([0-9]+(?:\.[0-9]+)?)\s*f?\s*;')
-    foreach ($rm in $refMatches) {
-        $val = [double]$rm.Groups[1].Value
-        if ($val -gt 0 -and $val -lt 50) {
-            $line = Get-LineNumberAtIndex -Text $stripped -Index $rm.Index
-            $usesTemp = ($stripped -match '\bLHL_ADC_GetTemperature\b' -or $stripped -match '\bADC1_AINP_TEMPP\b')
-            if ($usesTemp) {
-                Add-Finding -Severity 'ERROR' -RuleId 'BUG-ADC-REF-UNIT' -File $rel -Line $line -Message "ADC Reference=$($rm.Groups[1].Value) looks like Volts; LHL_ADC_GetTemperature() requires Reference in mV (e.g. 2500.0f)." -Fix 'Use 2500.0f (mV) for LHL_ADC_GetTemperature(); do not share Reference with LHL_ADC_GetVoltage() if it expects V.'
-            } else {
-                Add-Finding -Severity 'WARNING' -RuleId 'BUG-ADC-REF-UNIT' -File $rel -Line $line -Message "ADC Reference=$($rm.Groups[1].Value) is in Volts (LHL_ADC_GetVoltage() returns V; official ADC_Single_Polling passes mV to get mV; LHL_ADC_GetTemperature() requires mV - verify unit consistency and never share across GetVoltage/GetTemperature)." -Fix 'Confirm expected unit: V for LHL_ADC_GetVoltage() in Volts, mV for LHL_ADC_GetTemperature() or mV output, or Rref in Ohms for ratiometric RTD.'
-            }
-        }
-    }
+$files=@(Get-ChildItem $root -Recurse -File -Include '*.c','*.h' | Where-Object {
+  $_.FullName -notmatch '[\\/](Objects|Listings|Debug|Release|Output|settings)[\\/]' -and
+  $_.Name -notmatch '^(lh32m0g3x_|sdk_mio_common|qfplib-m0-full|core_cm0plus)' })
+if($files.Count -eq 0){ Write-Error "No .c or .h files found under $root"; exit 2 }
+$code=@{}; $all=[Text.StringBuilder]::new()
+foreach($f in $files){
+  $rel=$f.FullName.Substring($root.Length).TrimStart('\','/')
+  $bytes=[IO.File]::ReadAllBytes($f.FullName)
+  if($bytes.Length -ge 3 -and $bytes[0] -eq 0xEF -and $bytes[1] -eq 0xBB -and $bytes[2] -eq 0xBF){
+    Add-Finding 'WARNING' 'ENC-UTF8-BOM' $rel 1 'File has UTF-8 BOM; SDK convention is UTF-8 without BOM.' 'Save file as UTF-8 without BOM.' }
+  $s=Remove-CComments ([IO.File]::ReadAllText($f.FullName,[Text.Encoding]::UTF8))
+  $code[$rel]=$s; [void]$all.AppendLine($s)
+  foreach($r in $patternRules){
+    foreach($m in [regex]::Matches($s,$r.Pat)){
+      Add-Finding $r.Sev $r.Id $rel (Get-Line $s $m.Index) $r.Msg $r.Fix } }
+  # 上下文检查：TIM CH2 / XLINK LPTIM2 / ADC Reference 单位
+  if($s -match '\bLHL_TIM_OC_Init\s*\([^;\)]*TIM_CHANNEL_2' -and $s -notmatch '\bLHL_TIM_OC_SetCompare\s*\([^;\)]*TIM_CHANNEL_2'){
+    Add-Finding 'WARNING' 'BUG-TIM-OC-CH2' $rel (Get-Line $s ([regex]::Match($s,'\bLHL_TIM_OC_Init\s*\([^;\)]*TIM_CHANNEL_2').Index)) 'LHL_TIM_OC_Init(TIM_CHANNEL_2) writes CCR1 instead of CCR2 in SDK.' 'Call LHL_TIM_OC_SetCompare(TIMx, TIM_CHANNEL_2, pulse) after LHL_TIM_OC_Init().' }
+  if($s -match '\bLHL_XLINK_Init\b' -and $s -match '\bXLINK0_OUTPUT_LPTIM2_CL\b'){
+    Add-Finding 'ERROR' 'BUG-XLINK-LPT2' $rel (Get-Line $s ([regex]::Match($s,'\bXLINK0_OUTPUT_LPTIM2_CL\b').Index)) 'LHL_XLINK_Init() truncates XLINK0_OUTPUT_LPTIM2_CL (0x0010 & 0x0F -> 0x00) and overwrites ED0.' 'Write pCROSSLINK->CROSS_LINK0_SEL4 directly with ((uint32_t)input & 0x1FU) (see docs/26_LH32M0G_XLINK.md).' }
+  foreach($rm in [regex]::Matches($s,'\b\w+\.Reference\s*=\s*([0-9]+(?:\.[0-9]+)?)\s*f?\s*;')){
+    $val=[double]$rm.Groups[1].Value
+    if($val -gt 0 -and $val -lt 50){
+      $line=Get-Line $s $rm.Index
+      if($s -match '\bLHL_ADC_GetTemperature\b' -or $s -match '\bADC1_AINP_TEMPP\b'){
+        Add-Finding 'ERROR' 'BUG-ADC-REF-UNIT' $rel $line "ADC Reference=$($rm.Groups[1].Value) looks like Volts; LHL_ADC_GetTemperature() requires Reference in mV (e.g. 2500.0f)." 'Use 2500.0f (mV) for LHL_ADC_GetTemperature(); do not share Reference with LHL_ADC_GetVoltage() if it expects V.'
+      } else {
+        Add-Finding 'WARNING' 'BUG-ADC-REF-UNIT' $rel $line "ADC Reference=$($rm.Groups[1].Value) is in Volts (LHL_ADC_GetVoltage() returns V; official ADC_Single_Polling passes mV to get mV; LHL_ADC_GetTemperature() requires mV - verify unit consistency and never share across GetVoltage/GetTemperature)." 'Confirm expected unit: V for LHL_ADC_GetVoltage() in Volts, mV for LHL_ADC_GetTemperature() or mV output, or Rref in Ohms for ratiometric RTD.' } } }
 }
-
-$allCode = $allStrippedText.ToString()
-
-# Project-wide checks
-if ($allCode -match '\bLHL_EEPROM_Init\s*\(' -and $allCode -notmatch '\bEEPROM_PAGE_VALID\b') {
-    foreach ($kv in $projectCodeMap.GetEnumerator()) {
-        $m = [regex]::Match($kv.Value, '\bLHL_EEPROM_Init\s*\(')
-        if ($m.Success) {
-            $line = Get-LineNumberAtIndex -Text $kv.Value -Index $m.Index
-            Add-Finding -Severity 'ERROR' -RuleId 'BUG-EEPROM-INIT' -File $kv.Key -Line $line -Message 'Bare LHL_EEPROM_Init() without pre-formatting check causes HardFault on blank Flash.' -Fix 'Wrap with EEPROM_SafeInit() checking EEPROM_PAGE_VALID (see docs/28_LH32M0G_EEPROM.md).'
-        }
-    }
-}
-
-$mainFiles = $projectCodeMap.Keys | Where-Object { $_ -match '(^|[\\/])main\.c$' }
-foreach ($mf in $mainFiles) {
-    $mc = $projectCodeMap[$mf]
-    if ($mc -notmatch '\bLHL_IWDG_(Stop|Start|Reload|SetReload)\s*\(') {
-        Add-Finding -Severity 'ERROR' -RuleId 'RULE-IWDG' -File $mf -Line 1 -Message 'IWDG is enabled at power-on (~20s reset), but main.c has no LHL_IWDG_Stop/Start/Reload call.' -Fix 'Call LHL_IWDG_Stop() (or configure IWDG + periodic Reload) as the first step in main().'
-    }
-    if (($allCode -match '\bPWR_MODE_(DEEP_SLEEP_1|DEEP_SLEEP_2|SNOOZE|SHUTDOWN)\b') -and ($mc -notmatch '\bLHL_Delay_uS\s*\(')) {
-        Add-Finding -Severity 'WARNING' -RuleId 'RULE-PWR-DELAY' -File $mf -Line 1 -Message 'Low-power mode detected without startup LHL_Delay_uS() guard in main.c.' -Fix 'Add LHL_Delay_uS(1000000) before sleep entry to avoid locking out SWD.'
-    }
-}
-
-if (($allCode -match '\bLHL_Delay\s*\(') -and ($allCode -notmatch '\bLHL_SysTick_Init\s*\(')) {
-    Add-Finding -Severity 'WARNING' -RuleId 'RULE-SYSTICK' -File '(project)' -Line 0 -Message 'LHL_Delay() is called without LHL_SysTick_Init() in project sources (risk of infinite loop).' -Fix 'Call LHL_SysTick_Init(LHL_TICK_PRIO_LOWEST) and ensure SysTick_Handler calls LHL_IncTick().'
-}
-
-if (($allCode -match '\bLHL_DAC_Init\s*\(') -and ($allCode -notmatch '\bLHL_DAC_Start\s*\(') -and ($allCode -notmatch '\bDAC_CTRL_DAC_EN_Msk\b')) {
-    Add-Finding -Severity 'WARNING' -RuleId 'BUG-DAC-NO-START' -File '(project)' -Line 0 -Message 'LHL_DAC_Init() does not set DAC_EN; call LHL_DAC_Start() to output.' -Fix 'Call LHL_DAC_Start() after LHL_DAC_Init().'
-}
-
-# .uvprojx consistency checks
-$uvprojxFiles = Get-ChildItem -Path $resolvedDir -Recurse -File -Filter '*.uvprojx'
-foreach ($uv in $uvprojxFiles) {
-    $uvRel = $uv.FullName.Substring($resolvedDir.Length).TrimStart('\', '/')
-    $uvText = [System.IO.File]::ReadAllText($uv.FullName, [System.Text.Encoding]::UTF8)
-
-    if (($allCode -match '\bLHL_MIO_\w+\s*\(' -or $allCode -match '\bMIO->') -and ($uvText -notmatch 'lh32m0g3x_mio\.c')) {
-        Add-Finding -Severity 'ERROR' -RuleId 'UVPROJX-MIO' -File $uvRel -Line 0 -Message 'Code uses MIO, but .uvprojx does not include lh32m0g3x_mio.c.' -Fix 'Add ..\..\..\..\Drivers\LHL\LH32M0G3x\lib\lh32m0g3x_mio.c to lhl group.'
-    }
-    if (($allCode -match '\bLHL_XLINK_\w+\s*\(') -and ($uvText -notmatch 'lh32m0g3x_xlink\.c')) {
-        Add-Finding -Severity 'ERROR' -RuleId 'UVPROJX-XLINK' -File $uvRel -Line 0 -Message 'Code uses LHL_XLINK_*, but .uvprojx does not include lh32m0g3x_xlink.c.' -Fix 'Add ..\..\..\..\Drivers\LHL\LH32M0G3x\lib\lh32m0g3x_xlink.c to lhl group.'
-    }
-    if (($allCode -match 'qfplib-m0-full\.h') -and ($uvText -notmatch 'qfplib-m0-full\.a')) {
-        Add-Finding -Severity 'ERROR' -RuleId 'UVPROJX-QFPLIB' -File $uvRel -Line 0 -Message 'Code includes qfplib-m0-full.h, but .uvprojx does not link qfplib-m0-full.a.' -Fix 'Add ..\..\..\..\Drivers\LHL\LH32M0G3x\lib\qfplib-m0-full.a (FileType=4) to project.'
-    }
-    if (($allCode -match '#\s*define\s+LHL_UART_PRINTF\b') -and ($uvText -match '<useUlib>0</useUlib>')) {
-        Add-Finding -Severity 'WARNING' -RuleId 'UVPROJX-MICROLIB' -File $uvRel -Line 0 -Message 'LHL_UART_PRINTF is defined while Keil Use MicroLIB is disabled (<useUlib>0</useUlib>).' -Fix 'Enable Use MicroLIB in Keil Target options.'
-    }
-}
-
-$errors = @($script:Findings | Where-Object { $_.Severity -eq 'ERROR' })
-$warnings = @($script:Findings | Where-Object { $_.Severity -eq 'WARNING' })
-
-Write-Host "=== LH32M0G3x Static Check: $resolvedDir ==="
-Write-Host ("Scanned {0} source file(s), {1} .uvprojx file(s). Errors: {2}, Warnings: {3}" -f $sourceFiles.Count, $uvprojxFiles.Count, $errors.Count, $warnings.Count)
-
-foreach ($f in ($script:Findings | Sort-Object Severity, File, Line)) {
-    $loc = if ($f.Line -gt 0) { "$($f.File):$($f.Line)" } else { $f.File }
-    Write-Host ("[{0}] {1} ({2}): {3}" -f $f.Severity, $f.RuleId, $loc, $f.Message)
-    Write-Host ("         Fix: {0}" -f $f.Fix)
-}
-
-if ($errors.Count -gt 0) {
-    exit 1
-}
-if ($Strict -and $warnings.Count -gt 0) {
-    exit 1
-}
+$allCode=$all.ToString()
+# 工程级检查：EEPROM / IWDG / 低功耗延时 / SysTick / DAC Start
+if($allCode -match '\bLHL_EEPROM_Init\s*\(' -and $allCode -notmatch '\bEEPROM_PAGE_VALID\b'){
+  foreach($kv in $code.GetEnumerator()){ $m=[regex]::Match($kv.Value,'\bLHL_EEPROM_Init\s*\(')
+    if($m.Success){ Add-Finding 'ERROR' 'BUG-EEPROM-INIT' $kv.Key (Get-Line $kv.Value $m.Index) 'Bare LHL_EEPROM_Init() without pre-formatting check causes HardFault on blank Flash.' 'Wrap with EEPROM_SafeInit() checking EEPROM_PAGE_VALID (see docs/28_LH32M0G_EEPROM.md).' } } }
+foreach($mf in @($code.Keys | Where-Object { $_ -match '(^|[\\/])main\.c$' })){
+  $mc=$code[$mf]
+  if($mc -notmatch '\bLHL_IWDG_(Stop|Start|Reload|SetReload)\s*\('){
+    Add-Finding 'ERROR' 'RULE-IWDG' $mf 1 'IWDG is enabled at power-on (~20s reset), but main.c has no LHL_IWDG_Stop/Start/Reload call.' 'Call LHL_IWDG_Stop() (or configure IWDG + periodic Reload) as the first step in main().' }
+  if(($allCode -match '\bPWR_MODE_(DEEP_SLEEP_1|DEEP_SLEEP_2|SNOOZE|SHUTDOWN)\b') -and ($mc -notmatch '\bLHL_Delay_uS\s*\(')){
+    Add-Finding 'WARNING' 'RULE-PWR-DELAY' $mf 1 'Low-power mode detected without startup LHL_Delay_uS() guard in main.c.' 'Add LHL_Delay_uS(1000000) before sleep entry to avoid locking out SWD.' } }
+if(($allCode -match '\bLHL_Delay\s*\(') -and ($allCode -notmatch '\bLHL_SysTick_Init\s*\(')){
+  Add-Finding 'WARNING' 'RULE-SYSTICK' '(project)' 0 'LHL_Delay() is called without LHL_SysTick_Init() in project sources (risk of infinite loop).' 'Call LHL_SysTick_Init(LHL_TICK_PRIO_LOWEST) and ensure SysTick_Handler calls LHL_IncTick().' }
+if(($allCode -match '\bLHL_DAC_Init\s*\(') -and ($allCode -notmatch '\bLHL_DAC_Start\s*\(') -and ($allCode -notmatch '\bDAC_CTRL_DAC_EN_Msk\b')){
+  Add-Finding 'WARNING' 'BUG-DAC-NO-START' '(project)' 0 'LHL_DAC_Init() does not set DAC_EN; call LHL_DAC_Start() to output.' 'Call LHL_DAC_Start() after LHL_DAC_Init().' }
+# uvprojx 联动：MIO/XLINK/QFPLIB/MicroLIB
+$uvs=@(Get-ChildItem $root -Recurse -File -Filter '*.uvprojx')
+foreach($uv in $uvs){
+  $rel=$uv.FullName.Substring($root.Length).TrimStart('\','/')
+  $t=[IO.File]::ReadAllText($uv.FullName,[Text.Encoding]::UTF8)
+  if(($allCode -match '\bLHL_MIO_\w+\s*\(' -or $allCode -match '\bMIO->') -and ($t -notmatch 'lh32m0g3x_mio\.c')){
+    Add-Finding 'ERROR' 'UVPROJX-MIO' $rel 0 'Code uses MIO, but .uvprojx does not include lh32m0g3x_mio.c.' 'Add ..\..\..\..\Drivers\LHL\LH32M0G3x\lib\lh32m0g3x_mio.c to lhl group.' }
+  if(($allCode -match '\bLHL_XLINK_\w+\s*\(') -and ($t -notmatch 'lh32m0g3x_xlink\.c')){
+    Add-Finding 'ERROR' 'UVPROJX-XLINK' $rel 0 'Code uses LHL_XLINK_*, but .uvprojx does not include lh32m0g3x_xlink.c.' 'Add ..\..\..\..\Drivers\LHL\LH32M0G3x\lib\lh32m0g3x_xlink.c to lhl group.' }
+  if(($allCode -match 'qfplib-m0-full\.h') -and ($t -notmatch 'qfplib-m0-full\.a')){
+    Add-Finding 'ERROR' 'UVPROJX-QFPLIB' $rel 0 'Code includes qfplib-m0-full.h, but .uvprojx does not link qfplib-m0-full.a.' 'Add ..\..\..\..\Drivers\LHL\LH32M0G3x\lib\qfplib-m0-full.a (FileType=4) to project.' }
+  if(($allCode -match '#\s*define\s+LHL_UART_PRINTF\b') -and ($t -match '<useUlib>0</useUlib>')){
+    Add-Finding 'WARNING' 'UVPROJX-MICROLIB' $rel 0 'LHL_UART_PRINTF is defined while Keil Use MicroLIB is disabled (<useUlib>0</useUlib>).' 'Enable Use MicroLIB in Keil Target options.' } }
+$errs=@($script:Findings | Where-Object Severity -eq 'ERROR')
+$warns=@($script:Findings | Where-Object Severity -eq 'WARNING')
+Write-Host "=== LH32M0G3x Static Check: $root ==="
+Write-Host ("Scanned {0} source file(s), {1} .uvprojx file(s). Errors: {2}, Warnings: {3}" -f $files.Count,$uvs.Count,$errs.Count,$warns.Count)
+foreach($f in ($script:Findings | Sort-Object Severity,File,Line)){
+  $loc=if($f.Line -gt 0){"$($f.File):$($f.Line)"}else{$f.File}
+  Write-Host ("[{0}] {1} ({2}): {3}" -f $f.Severity,$f.RuleId,$loc,$f.Message)
+  Write-Host ("         Fix: {0}" -f $f.Fix) }
+if($errs.Count -gt 0 -or ($Strict -and $warns.Count -gt 0)){ exit 1 }
 exit 0

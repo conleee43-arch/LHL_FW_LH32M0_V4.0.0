@@ -2,8 +2,6 @@
 
 > 本册聚焦代码本身看不见、必须与原理图/跳线/板级电路同步核对的硬约束。完整 GPIO AF 矩阵见 `docs/01_芯片资源与冲突检查表.md`。
 
----
-
 ## 1. 封装、调试口与开发板默认占用
 
 | 项 | 规则与注意 |
@@ -12,8 +10,6 @@
 | **SWD 调试口** | `P2.3` 默认 `AF0 = SWCLK`，`P2.4` 默认 `AF0 = SWDIO`。除非明确释放调试口（配 `GPIO2_3_AF_GPIO` / `GPIO2_4_AF_GPIO`），否则严禁分配给普通外设或 MIO/XLINK |
 | **开发板默认约定** | `P0.0` = 板载 LED，`P0.1` = `UART0_RX (GPIO0_1_AF_SIN0)`，`P0.2` = `UART0_TX (GPIO0_2_AF_SOUT0)`，`P0.3` = 常用 KEY1 |
 | **TM1622B LCD 驱动** | 按 `docs/31_LH32M0G_MIO.md` 方案：`P1.4=DATA`、`P1.5=WR`、`P1.6=RD`、`P1.7=CS`（只写）；因按 `PCLK2` 算分频，必须在 `SystemClock_Config()` **之后**初始化（仓库内 `MIO_TM1622B` 目录当前为模板空骨架，实操请参考 `docs/31_LH32M0G_MIO.md` 与 `MIO_UART`） |
-
----
 
 ## 2. 24-bit Sigma-Delta ADC / IEXC / RTD 关键硬件约束
 
@@ -26,8 +22,6 @@
 5. **基准源与换算口径核对（高风险）**：`LHL_REF_Init()`（内部 `1.25V/2.048V/2.5V/4.096V`）、外部参考（`EXTREFP-EXTREFN`）与 RTD 比例参考三者选型必须先与原理图确认；`ReferenceSelect` 与 `ADC_InitTypeDef.Reference` 须与板级实际基准严格一致（测温 `LHL_ADC_GetTemperature()` 须传 **mV** 如 `2500.0f`；`LHL_ADC_GetVoltage()` 返回值与 `Reference` 同单位，按伏换算填 **V** 如 `2.5f`、与测温不可共用同一数值；比例基准传 `Rref` 欧姆值），配错或单位混用会导致全部读数系统性偏差。
 6. **内部参考 `ReferenceSelect` 与 `REFN` 接地硬约束**：启用片上内部参考（`LHL_REF_Init()`）时，若 `ReferenceSelect = ADC_REF_REFP_to_REFN`，板级硬件 **`REFN` 引脚必须接 `AGND`**；若硬件未接或无法将 `REFN` 接 `AGND`，必须改配为 **`ADC_REF_REFP_to_AVSS`**。否则 ADC 采集值会持续饱和在满量程（等于参考源电压），仅信号短接时为 `0`，输入其他任意信号均为满值。
 7. **回流路径物理隔离**：IEXC 激励电流经传感器和参考电阻回片外 **`AGND`**；DAC 4-20mA 电流环回流走 **`Loop- / LOOPN`**，两者在 PCB 上严禁混接。
-
----
 
 ## 3. 16-bit DAC：电压模式 vs 4-20mA 电流环 / HART 通路
 
@@ -45,8 +39,6 @@
 - **理论换算口径**：16-bit 码值 `0 ~ 65535` 对应 `0 ~ 24mA`，即 `ILOOP = DAC_DATA / 65536.0f * 24.0f`（或 `65535`）；**量产变送器必须存 4mA / 20mA 两点标定值**，不能仅靠理论值。
 - **板级供电与环路**：电流环需外部环路电源（如 9V~24V 接 `LOOP+` / `LOOP-`）与外置 NPN + 50Ω 采样电阻 + `FB` 回路；3 线制开发板跳线参考 `Example/LH32M0G3x/DAC_Current_Loop/main.c`（`JP23/JP18/JP24/JP15/JP19/JP8`）。
 - **HART 注入通路**：当需从外部 HART Modem（如 LHE2700 `HART_OUT`）注入 FSK 调制时，须配置 `Filter = ENABLE`（`FILTER_EN=1`），并在板级确认 `CHART(1nF)` 耦合至 `FILTER(pin24)` 与 `CFILTER(47nF)` 对 `AGND`；仅直流 4-20mA 测试时可按 `G314_HART` 设 `Filter = DISABLE`。
-
----
 
 ## 4. 低功耗与工业通信板级核对项
 
