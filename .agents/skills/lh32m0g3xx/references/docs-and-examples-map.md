@@ -24,5 +24,6 @@
 - **存储**：`FLASH`、`EEPROM`（原生例程直调 `LHL_EEPROM_Init`，新代码改 `EEPROM_SafeInit`，见 errata 册）
 - **MIO**：`MIO_Timer_Interrupt`、`MIO_UART`（`MIO_TM1622B` 为模板空骨架，TM1622B 见 `docs/31_LH32M0G_MIO.md`）
 - **OWI**：无官方例程，外部 1-Wire 用 GPIO 开漏替代
+- **非显然名**：`CROSS_LINK`（XLINK 硬件路由）、`CYX19`（ADC 应用例程）、`PWM_P05`（TIM1_CH1 在 P0.5 出 PWM）
 - **模板/辅助**：`Template_Minimal`（新工程脚手架源）、`SYSTICK`、`RTT_JLINK`（J-Link RTT 日志）
 - **应用工程**：`Application/LH32M0Gx/FreeRTOS/`（`port/`+`demo/`）、`Application/LH32M0Gx/IAP_Bootloader/`（`Boot/`+`App1/`+`App2/`+串口 IAP 指南 PDF）

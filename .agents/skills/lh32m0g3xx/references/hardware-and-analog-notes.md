@@ -38,7 +38,7 @@
 ### 3.3 4-20mA 电流环与 HART 通路 (`DAC_CURRENT_MODE`)
 - **理论换算口径**：16-bit 码值 `0 ~ 65535` 对应 `0 ~ 24mA`，即 `ILOOP = DAC_DATA / 65536.0f * 24.0f`（或 `65535`）；**量产变送器必须存 4mA / 20mA 两点标定值**，不能仅靠理论值。
 - **板级供电与环路**：电流环需外部环路电源（如 9V~24V 接 `LOOP+` / `LOOP-`）与外置 NPN + 50Ω 采样电阻 + `FB` 回路；3 线制开发板跳线参考 `Example/LH32M0G3x/DAC_Current_Loop/main.c`（`JP23/JP18/JP24/JP15/JP19/JP8`）。
-- **HART 注入通路**：当需从外部 HART Modem（如 LHE2700 `HART_OUT`）注入 FSK 调制时，须配置 `Filter = ENABLE`（`FILTER_EN=1`），并在板级确认 `CHART(1nF)` 耦合至 `FILTER(pin24)` 与 `CFILTER(47nF)` 对 `AGND`；仅直流 4-20mA 测试时可按 `G314_HART` 设 `Filter = DISABLE`。
+- **HART 注入通路**：当需从外部 HART Modem（如 LHE2700 `HART_OUT`）注入 FSK 调制时，须配置 `Filter = ENABLE`（`FILTER_EN=1`），并在板级确认 `CHART(1nF)` 耦合至 `FILTER(pin24)` 与 `CFILTER(47nF)` 对 `AGND`；仅直流 4-20mA 测试时可设 `Filter = DISABLE`。
 
 ## 4. 低功耗与工业通信板级核对项
 
