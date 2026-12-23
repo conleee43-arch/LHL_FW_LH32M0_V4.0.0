@@ -6,7 +6,7 @@
 
 - **基础例程** `Example/LH32M0G3x/<Name>/`（4 级回溯 `..\..\..\..\`）：三件套 `main.c`+`lh32m0xx_it.c`+`lh32m0xx_lhl.h`，`KEIL/<Name>.uvprojx`（部分附 `IAR/*.ewp`）。IncludePath：`..\..\..\..\Device\LH32M0G3X;..\..\..\..\Drivers\CMSIS\Core\Include;..\..\..\..\Drivers\LHL\LH32M0G3x\inc;..\`（子模块目录按需加）。
 - **应用工程** `Application/LH32M0Gx/<App>/.../`（5 级回溯）：FreeRTOS/demo 组 `user,startup,lhl,freertos/src,freertos/port`，`IROM=0x08000000/0x1D000`；IAP Boot `IROM=0x08000000/0x4000`+`ymodem` 组，App1/App2 `IROM=0x08004000/0x10000`。
-- 文件组：单模块 `user+lhl+startup`；多模块按业务拆（`log/rtd/modbus/nvr/SEGGER_RTT`，样本 `2CH3WRTD`、`High_REF3WRTD`、`2CH3WRTD_Modbus`、`RTT_JLINK`）。
+- 文件组：单模块 `user+lhl+startup`；多模块按业务拆（`log/rtd/modbus/nvr/SEGGER_RTT`，样本 `2CH3WRTD`、`High_REF3WRTD`、`RTT_JLINK`）。
 
 ## 2. 配置要点（非常识项）
 

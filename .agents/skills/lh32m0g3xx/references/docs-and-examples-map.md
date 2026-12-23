@@ -13,11 +13,11 @@
 
 ## 外设文档规律
 
-`docs/10~32_LH32M0G_<外设>.md` 按外设编号：10 UART、11 ADC、12 DAC、13 GPIO、14 EXTI、15 RCC、16 POWER、17 IWDG、18 TIM、19 BTIM、20 LPTIM、21 RTC、22 SPI、23 I2C、24 DMA、25 DMAMUX、26 XLINK、27 FLASH、28 EEPROM、29 CRC、30 MCAL、31 MIO、32 OWI。驱动源码对应 `Drivers/LHL/LH32M0G3x/{inc,lib}/lh32m0g3x_<外设>.h/.c`（OWI 只有 `.h` 无 `.c`；MCAL 另有 `qfplib-m0-full.h/.a`；MIO 另有 `sdk_mio_common.h`）。
+`docs/10~32_LH32M0G_<外设>.md` 按外设编号：10 UART、11 ADC、12 DAC、13 GPIO、14 EXTI、15 RCC、16 POWER、17 IWDG、18 TIM、19 BTIM、20 LPTIM、21 RTC、22 SPI、23 I2C、24 DMA、25 DMAMUX、26 XLINK、27 FLASH、28 EEPROM、29 CRC、30 MCAL、31 MIO、32 OWI。驱动源码对应 `Drivers/LHL/LH32M0G3x/{inc,lib}/lh32m0g3x_<外设>.h/.c`（TIM 例外为 `lh32m0g3x_timer.h/.c`；OWI 只有 `.h` 无 `.c`；MCAL 另有 `qfplib-m0-full.h/.a`；MIO 另有 `sdk_mio_common.h`）。
 
 ## 关键外设→例程映射（其余按名 ls）
 
-- **ADC/RTD**：`ADC_Single_Polling`、`ADC_Dual_Synchronous_Interrupt`、`ADC_Current_Excitation`、`ADC_Temperature_Sensor`、`ADC_DMA_Scatter_Gather`、`ADC_Single/Dual_Channel_Sequencer`、`High_REF3WRTD`、`2CH3WRTD`、`2CH3WRTD_Modbus`
+- **ADC/RTD**：`ADC_Single_Polling`、`ADC_Dual_Synchronous_Interrupt`、`ADC_Current_Excitation`、`ADC_Temperature_Sensor`、`ADC_DMA_Scatter_Gather`、`ADC_DMA_Single_Channel_Sequencer`、`ADC_DMA_Dual_Channel_Sequencer`、`High_REF3WRTD`、`2CH3WRTD`
 - **DAC/HART**：`DAC_Voltage_Output`、`DAC_Current_Loop`、`G314_HART-TX`、`G314_HART_RX`
 - **UART**：`UART_Printf`、`UART_Interrupt`、`UART_DMA_Idle_Interrupt`、`UART_Sleep`
 - **低功耗**：`PWR_DeepSleep_EXTI/LPTIM/RTC/LPUART/IWDG`、`PWR_Shutdown`、`PWR_PVD`
