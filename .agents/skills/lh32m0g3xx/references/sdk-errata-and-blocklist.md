@@ -78,7 +78,7 @@
 | **辅助模拟控制（IEXC/Bias/Temp/Burnout）完全无效** | 在 `LHL_REF_Init()` / `LHL_ADC_Init()` 之前调用，此时 `RCC_APB2ENR_AFEEN_Msk` 尚未开启 |
 | **`printf` 无任何输出** | 1. 误用 `USE_LHL_PRINTF`（应为 `LHL_UART_PRINTF`）；2. Keil 未勾选 `Use MicroLIB`；3. 波特率不满足 `< PCLKx / 16` |
 | **RS485 发送最后 1~2 字节丢失/乱码** | 只判断了 `TXE`/`THRE` 就拉低 DE/RE，必须轮询等待 `LHL_UART_GetFlag(pUARTx, UART_FLAG_TEMT) == SET` |
-| **链接报错 Undefined symbol `LHL_MIO_*` / `LHL_XLINK_*` / `qfp_*`** | `Template_Minimal.uvprojx` 的 `lhl` 组默认不含 `lh32m0g3x_mio.c`、`lh32m0g3x_xlink.c` 与 `qfplib-m0-full.a`，需手动加入工程组 |
+| **链接报错 Undefined symbol `LHL_MIO_*` / `LHL_XLINK_*` / `qfp_*`** | 常见基础模板的 `.uvprojx` 中 `lhl` 组默认不含 `lh32m0g3x_mio.c`、`lh32m0g3x_xlink.c` 与 `qfplib-m0-full.a`，需手动加入工程组 |
 
 ## 6. 七遍复核增补（原文档未载，2026-12-04 七遍复核发现）
 

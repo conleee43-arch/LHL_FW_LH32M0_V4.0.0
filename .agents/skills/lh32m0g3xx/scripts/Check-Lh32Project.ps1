@@ -325,13 +325,13 @@ foreach ($uv in $uvprojxFiles) {
     $uvText = [System.IO.File]::ReadAllText($uv.FullName, [System.Text.Encoding]::UTF8)
 
     if (($allCode -match '\bLHL_MIO_\w+\s*\(' -or $allCode -match '\bMIO->') -and ($uvText -notmatch 'lh32m0g3x_mio\.c')) {
-        Add-Finding -Severity 'ERROR' -RuleId 'UVPROJX-MIO' -File $uvRel -Line 0 -Message 'Code uses MIO, but .uvprojx does not include lh32m0g3x_mio.c.' -Fix 'Add ..\..\..\..\Drivers\LHL\LH32M0G3x\lib\lh32m0g3x_mio.c to lhl group.'
+        Add-Finding -Severity 'ERROR' -RuleId 'UVPROJX-MIO' -File $uvRel -Line 0 -Message 'Code uses MIO, but .uvprojx does not include lh32m0g3x_mio.c.' -Fix 'Add Drivers\LHL\LH32M0G3x\lib\lh32m0g3x_mio.c (using the project relative path) to the lhl group.'
     }
     if (($allCode -match '\bLHL_XLINK_\w+\s*\(') -and ($uvText -notmatch 'lh32m0g3x_xlink\.c')) {
-        Add-Finding -Severity 'ERROR' -RuleId 'UVPROJX-XLINK' -File $uvRel -Line 0 -Message 'Code uses LHL_XLINK_*, but .uvprojx does not include lh32m0g3x_xlink.c.' -Fix 'Add ..\..\..\..\Drivers\LHL\LH32M0G3x\lib\lh32m0g3x_xlink.c to lhl group.'
+        Add-Finding -Severity 'ERROR' -RuleId 'UVPROJX-XLINK' -File $uvRel -Line 0 -Message 'Code uses LHL_XLINK_*, but .uvprojx does not include lh32m0g3x_xlink.c.' -Fix 'Add Drivers\LHL\LH32M0G3x\lib\lh32m0g3x_xlink.c (using the project relative path) to the lhl group.'
     }
     if (($allCode -match 'qfplib-m0-full\.h') -and ($uvText -notmatch 'qfplib-m0-full\.a')) {
-        Add-Finding -Severity 'ERROR' -RuleId 'UVPROJX-QFPLIB' -File $uvRel -Line 0 -Message 'Code includes qfplib-m0-full.h, but .uvprojx does not link qfplib-m0-full.a.' -Fix 'Add ..\..\..\..\Drivers\LHL\LH32M0G3x\lib\qfplib-m0-full.a (FileType=4) to project.'
+        Add-Finding -Severity 'ERROR' -RuleId 'UVPROJX-QFPLIB' -File $uvRel -Line 0 -Message 'Code includes qfplib-m0-full.h, but .uvprojx does not link qfplib-m0-full.a.' -Fix 'Add Drivers\LHL\LH32M0G3x\lib\qfplib-m0-full.a (FileType=4, using the project relative path) to the project.'
     }
     if (($allCode -match '#\s*define\s+LHL_UART_PRINTF\b') -and ($uvText -match '<useUlib>0</useUlib>')) {
         Add-Finding -Severity 'WARNING' -RuleId 'UVPROJX-MICROLIB' -File $uvRel -Line 0 -Message 'LHL_UART_PRINTF is defined while Keil Use MicroLIB is disabled (<useUlib>0</useUlib>).' -Fix 'Enable Use MicroLIB in Keil Target options.'
